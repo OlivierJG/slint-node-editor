@@ -41,6 +41,7 @@ in property <float> min-zoom: 0.1;       // Minimum zoom level
 in property <float> max-zoom: 3.0;       // Maximum zoom level
 in property <bool> pinch-zoom-enabled: true;
 in property <float> scroll-zoom-sensitivity: 0.002;
+in property <bool> viewport-requests-only: false; // Unreleased: report pan and zoom gestures instead of applying them
 in property <length> world-content-size: 100000px;
 
 // Host-side convenience values: pass these to custom node delegates that
@@ -169,8 +170,8 @@ NodeEditorComputations.compute-link-preview-path(screen-start-x, screen-start-y,
 NodeEditorComputations.request-grid-update();
 ```
 
-BaseNode and BaseGroup double-clicks, and the default sheet's collapse
-toggle, are emitted through the exported public event global:
+BaseNode and BaseGroup double-clicks, the default sheet's collapse toggle,
+and viewport requests are emitted through the exported public event global:
 
 ```slint
 NodeEditorEvents.node-double-clicked(node-id) => { /* handle event */ }
@@ -178,7 +179,20 @@ NodeEditorEvents.node-double-clicked(node-id) => { /* handle event */ }
 NodeEditorEvents.group-double-clicked(group-id) => { /* handle event */ }
 /// The sheet asked for an explicit collapsed state; `wire_groups!` applies it.
 NodeEditorEvents.group-collapse-requested(group-id, collapsed) => { /* … */ }
+// Unreleased viewport requests, only with viewport-requests-only
+NodeEditorEvents.viewport-pan-requested(dx, dy) => { /* … */ }
+NodeEditorEvents.viewport-zoom-requested(factor, anchor-x, anchor-y) => { /* … */ }
 ```
+
+| Viewport request | When it fires | Arguments |
+|---|---|---|
+| `viewport-pan-requested(dx, dy)` (Unreleased) | Per pan step of a scroll, middle drag, pinch or minimap gesture | Pan change in logical pixels |
+| `viewport-zoom-requested(factor, anchor-x, anchor-y)` (Unreleased) | Per zoom step of a modifier scroll or pinch | Zoom multiplier and the screen point it holds still, in logical pixels |
+
+The unreleased `viewport-requests-only` property makes the editor apply no pan
+or zoom gesture: it reports each through these two events instead. What the host
+then owes is in the
+[integration guide](integration-guide.md#driving-the-viewport-from-your-own-state-unreleased).
 
 **Callbacks (Selection):**
 

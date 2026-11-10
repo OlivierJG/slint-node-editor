@@ -101,6 +101,10 @@ export component NodeEditor inherits FocusScope {
     in-out property <length> pan-y: 0px;
     in-out property <float> zoom: 1.0;
 
+    /// When true the editor applies no pan or zoom gesture itself: it reports each
+    /// through NodeEditorEvents and leaves `zoom`, `pan-x` and `pan-y` to the host.
+    in property <bool> viewport-requests-only: false;
+
     // Sync viewport state to global for child components
     init => {
         ViewportState.zoom = root.zoom;
@@ -276,6 +280,8 @@ export component NodeEditor inherits FocusScope {
     property <length> pan-start-mouse-y;
     property <length> pan-start-offset-x;
     property <length> pan-start-offset-y;
+    property <length> pan-last-mouse-x;
+    property <length> pan-last-mouse-y;
 
     property <bool> internal-is-box-selecting: false;
     property <length> box-start-x;
@@ -472,6 +478,19 @@ export component NodeEditor inherits FocusScope {
         root.pan-y = mouse-y - graph-y * new-zoom * 1px;
     }
 
+    function drag-pan-to(mouse-x: length, mouse-y: length) {
+        if root.viewport-requests-only {
+            NodeEditorEvents.viewport-pan-requested(
+                (mouse-x - root.pan-last-mouse-x) / 1px,
+                (mouse-y - root.pan-last-mouse-y) / 1px);
+            root.pan-last-mouse-x = mouse-x;
+            root.pan-last-mouse-y = mouse-y;
+        } else {
+            root.pan-x = root.pan-start-offset-x + (mouse-x - root.pan-start-mouse-x);
+            root.pan-y = root.pan-start-offset-y + (mouse-y - root.pan-start-mouse-y);
+        }
+    }
+
     /// Zoom sensitivity for scroll-to-zoom (higher = faster zoom)
     in property <float> scroll-zoom-sensitivity: 0.002;
 
@@ -479,14 +498,19 @@ export component NodeEditor inherits FocusScope {
     /// delta-y: scroll amount (positive = zoom in, negative = zoom out)
     /// mouse-x, mouse-y: screen coordinates to zoom toward
     function handle-scroll-zoom(delta-y: length, mouse-x: length, mouse-y: length) {
-        // Convert scroll delta to zoom factor and apply zoom centered on mouse
-        // Calculate graph coordinates under mouse, then apply new zoom
-        root.apply-zoom-with-adjustment(
-            clamp(root.zoom * (1.0 + (delta-y / 1px) * root.scroll-zoom-sensitivity), root.min-zoom, root.max-zoom),
-            mouse-x,
-            mouse-y,
-            (mouse-x - root.pan-x) / root.zoom / 1px,
-            (mouse-y - root.pan-y) / root.zoom / 1px);
+        // Convert scroll delta to zoom factor
+        let factor = 1.0 + (delta-y / 1px) * root.scroll-zoom-sensitivity;
+        if root.viewport-requests-only {
+            NodeEditorEvents.viewport-zoom-requested(factor, mouse-x / 1px, mouse-y / 1px);
+        } else {
+            // Calculate graph coordinates under mouse, then apply new zoom
+            root.apply-zoom-with-adjustment(
+                clamp(root.zoom * factor, root.min-zoom, root.max-zoom),
+                mouse-x,
+                mouse-y,
+                (mouse-x - root.pan-x) / root.zoom / 1px,
+                (mouse-y - root.pan-y) / root.zoom / 1px);
+        }
     }
 
     /// Report a click on a node. The application resolves the gesture against
@@ -704,20 +728,40 @@ export component NodeEditor inherits FocusScope {
             property <float> zoom-at-start: 1.0;
             property <float> graph-center-x: 0;
             property <float> graph-center-y: 0;
+            // `self.scale` is cumulative from `started`; a request is per update.
+            property <float> last-scale: 1.0;
+            property <length> last-center-x: 0px;
+            property <length> last-center-y: 0px;
 
             started => {
                 zoom-at-start = root.zoom;
                 graph-center-x = (self.center.x - root.pan-x) / root.zoom / 1px;
                 graph-center-y = (self.center.y - root.pan-y) / root.zoom / 1px;
+                last-scale = 1.0;
+                last-center-x = self.center.x;
+                last-center-y = self.center.y;
             }
 
             updated => {
-                root.apply-zoom-with-adjustment(
-                    clamp(zoom-at-start * self.scale, root.min-zoom, root.max-zoom),
-                    self.center.x,
-                    self.center.y,
-                    graph-center-x,
-                    graph-center-y);
+                if root.viewport-requests-only {
+                    NodeEditorEvents.viewport-pan-requested(
+                        (self.center.x - last-center-x) / 1px,
+                        (self.center.y - last-center-y) / 1px);
+                    NodeEditorEvents.viewport-zoom-requested(
+                        self.scale / last-scale,
+                        self.center.x / 1px,
+                        self.center.y / 1px);
+                    last-scale = self.scale;
+                    last-center-x = self.center.x;
+                    last-center-y = self.center.y;
+                } else {
+                    root.apply-zoom-with-adjustment(
+                        clamp(zoom-at-start * self.scale, root.min-zoom, root.max-zoom),
+                        self.center.x,
+                        self.center.y,
+                        graph-center-x,
+                        graph-center-y);
+                }
             }
         }
 
@@ -745,6 +789,8 @@ export component NodeEditor inherits FocusScope {
                     // Use delta-y for zoom (positive = zoom in, negative = zoom out)
                     // Scale factor: each "click" of scroll changes zoom by ~10%
                     root.handle-scroll-zoom(event.delta-y, self.mouse-x, self.mouse-y);
+                } else if root.viewport-requests-only {
+                    NodeEditorEvents.viewport-pan-requested(event.delta-x / 1px, event.delta-y / 1px);
                 } else {
                     // Normal scroll: Pan
                     root.pan-x += event.delta-x;
@@ -770,6 +816,8 @@ export component NodeEditor inherits FocusScope {
                         root.internal-is-panning = true;
                         root.pan-start-mouse-x = self.mouse-x;
                         root.pan-start-mouse-y = self.mouse-y;
+                        root.pan-last-mouse-x = self.mouse-x;
+                        root.pan-last-mouse-y = self.mouse-y;
                         root.pan-start-offset-x = root.pan-x;
                         root.pan-start-offset-y = root.pan-y;
                     } else if event.button == PointerEventButton.left {
@@ -837,8 +885,7 @@ export component NodeEditor inherits FocusScope {
 
             moved => {
                 if root.internal-is-panning {
-                    root.pan-x = root.pan-start-offset-x + (self.mouse-x - root.pan-start-mouse-x);
-                    root.pan-y = root.pan-start-offset-y + (self.mouse-y - root.pan-start-mouse-y);
+                    root.drag-pan-to(self.mouse-x, self.mouse-y);
                 }
                 if root.internal-is-box-selecting {
                     root.update-box-selection(self.mouse-x, self.mouse-y);
@@ -972,13 +1019,29 @@ export component NodeEditor inherits FocusScope {
         }
 
         navigate-to(graph-x, graph-y) => {
-            root.pan-x = -graph-x * root.zoom + (root.width / 2);
-            root.pan-y = -graph-y * root.zoom + (root.height / 2);
+            let target-pan-x = -graph-x * root.zoom + (root.width / 2);
+            let target-pan-y = -graph-y * root.zoom + (root.height / 2);
+            if root.viewport-requests-only {
+                NodeEditorEvents.viewport-pan-requested(
+                    (target-pan-x - root.pan-x) / 1px,
+                    (target-pan-y - root.pan-y) / 1px);
+            } else {
+                root.pan-x = target-pan-x;
+                root.pan-y = target-pan-y;
+            }
         }
 
         update-pan(new-pan-x, new-pan-y) => {
-            root.pan-x = new-pan-x;
-            root.pan-y = new-pan-y;
+            if !root.viewport-requests-only {
+                root.pan-x = new-pan-x;
+                root.pan-y = new-pan-y;
+            }
+        }
+
+        pan-by(dx, dy) => {
+            if root.viewport-requests-only {
+                NodeEditorEvents.viewport-pan-requested(dx / 1px, dy / 1px);
+            }
         }
     }
 
@@ -1006,6 +1069,8 @@ export component NodeEditor inherits FocusScope {
                     root.internal-is-panning = true;
                     root.pan-start-mouse-x = self.mouse-x;
                     root.pan-start-mouse-y = self.mouse-y;
+                    root.pan-last-mouse-x = self.mouse-x;
+                    root.pan-last-mouse-y = self.mouse-y;
                     root.pan-start-offset-x = root.pan-x;
                     root.pan-start-offset-y = root.pan-y;
                 } else if event.button == PointerEventButton.right {
@@ -1032,8 +1097,7 @@ export component NodeEditor inherits FocusScope {
 
         moved => {
             if root.internal-is-panning {
-                root.pan-x = root.pan-start-offset-x + (self.mouse-x - root.pan-start-mouse-x);
-                root.pan-y = root.pan-start-offset-y + (self.mouse-y - root.pan-start-mouse-y);
+                root.drag-pan-to(self.mouse-x, self.mouse-y);
             }
             root.update-box-selection(self.mouse-x, self.mouse-y);
         }

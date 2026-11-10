@@ -253,6 +253,54 @@ snippet. Resize notifications do not replace the macro's transform handler.
 If overriding `viewport-changed` to track pan and zoom as well, preserve its
 call to `setup.controller().set_viewport(zoom, pan_x, pan_y)`.
 
+### Driving the viewport from your own state (Unreleased)
+
+By default the editor applies pan and zoom gestures to `zoom`, `pan-x` and
+`pan-y` itself. A host that animates the view, or keeps it in a model of its
+own, sets `NodeEditor.viewport-requests-only` instead: the editor then writes
+none of the three for a gesture and reports each step through the exported
+`NodeEditorEvents` global.
+
+The host applies what it is asked, at once or animated. It clamps zoom to its
+limits, and holds the anchor still with
+`zoom' = clamp(zoom * factor)`, `pan' = anchor - (anchor - pan) * zoom' / zoom`.
+A host that writes nothing leaves the view where it is, and the gesture's later
+steps are reported all the same. `viewport-changed` still fires for the host's
+writes, so the standard wiring keeps following the view.
+
+```rust
+let events = window.global::<NodeEditorEvents>();
+events.on_viewport_pan_requested({
+    let window = window.as_weak();
+    move |dx, dy| {
+        if let Some(window) = window.upgrade() {
+            window.set_pan_x(window.get_pan_x() + dx);
+            window.set_pan_y(window.get_pan_y() + dy);
+        }
+    }
+});
+events.on_viewport_zoom_requested({
+    let window = window.as_weak();
+    move |factor, anchor_x, anchor_y| {
+        if let Some(window) = window.upgrade() {
+            let zoom = window.get_zoom();
+            // The editor's default `min-zoom` and `max-zoom`.
+            let new_zoom = (zoom * factor).clamp(0.1, 3.0);
+            let ratio = new_zoom / zoom;
+            window.set_zoom(new_zoom);
+            window.set_pan_x(anchor_x - (anchor_x - window.get_pan_x()) * ratio);
+            window.set_pan_y(anchor_y - (anchor_y - window.get_pan_y()) * ratio);
+        }
+    }
+});
+```
+
+The minimap built into the editor follows the property. A `Minimap` the host
+places itself never writes the viewport and reports each move of a drag twice:
+`update-pan(new-pan-x, new-pan-y)` is the absolute pan measured from the press,
+and `pan-by(dx, dy)` is this move's change, the same delta as
+`viewport-pan-requested`, as lengths. Handle whichever suits the host.
+
 ### Link defaults and selection
 
 `LinkData::default()` has Slint's zero-valued status (idle), which overrides its

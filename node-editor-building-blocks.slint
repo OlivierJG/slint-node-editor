@@ -175,6 +175,15 @@ export global NodeEditorEvents {
     /// The host applies it to its group row (`wire_groups!` does this); the
     /// target value, not a toggle, keeps a repeated request idempotent.
     callback group-collapse-requested(/* group-id */ int, /* collapsed */ bool);
+
+    /// With `NodeEditor.viewport-requests-only`, a gesture asked to pan the view
+    /// by this many logical pixels. The host applies it, or does not.
+    callback viewport-pan-requested(/* dx */ float, /* dy */ float);
+
+    /// With `NodeEditor.viewport-requests-only`, a gesture asked to multiply the
+    /// zoom by `factor`, holding the screen point (`anchor-x`, `anchor-y`), in
+    /// logical pixels, still. The host clamps to its zoom limits.
+    callback viewport-zoom-requested(/* factor */ float, /* anchor-x */ float, /* anchor-y */ float);
 }
 
 /// Internal callback registry for BaseNode/Pin → Rust communication.
@@ -647,6 +656,9 @@ export component Minimap inherits Rectangle {
     // === Interaction ===
     callback navigate-to(/* graph-x */ length, /* graph-y */ length);
     callback update-pan(/* new-pan-x */ length, /* new-pan-y */ length);
+    /// Reported beside `update-pan` on each move of a drag: the pan change this
+    /// move asks for. A host that drives the viewport itself uses this instead.
+    callback pan-by(/* dx */ length, /* dy */ length);
 
     // === Internal drag state ===
     property <bool> internal-is-panning: false;
@@ -654,6 +666,8 @@ export component Minimap inherits Rectangle {
     property <length> pan-start-mouse-y: 0px;
     property <length> pan-start-viewport-x: 0px;
     property <length> pan-start-viewport-y: 0px;
+    property <length> pan-last-mouse-x: 0px;
+    property <length> pan-last-mouse-y: 0px;
     property <length> drag-threshold: 3px;
 
     // === Coordinate Transformation ===
@@ -758,6 +772,8 @@ export component Minimap inherits Rectangle {
                 root.pan-start-mouse-y = self.mouse-y;
                 root.pan-start-viewport-x = root.viewport-x;
                 root.pan-start-viewport-y = root.viewport-y;
+                root.pan-last-mouse-x = self.mouse-x;
+                root.pan-last-mouse-y = self.mouse-y;
                 root.internal-is-panning = false;
             }
             if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
@@ -783,6 +799,11 @@ export component Minimap inherits Rectangle {
                     root.update-pan(
                         root.pan-start-viewport-x - (self.mouse-x - root.pan-start-mouse-x) / root.scale * root.viewport-zoom,
                         root.pan-start-viewport-y - (self.mouse-y - root.pan-start-mouse-y) / root.scale * root.viewport-zoom);
+                    root.pan-by(
+                        -(self.mouse-x - root.pan-last-mouse-x) / root.scale * root.viewport-zoom,
+                        -(self.mouse-y - root.pan-last-mouse-y) / root.scale * root.viewport-zoom);
+                    root.pan-last-mouse-x = self.mouse-x;
+                    root.pan-last-mouse-y = self.mouse-y;
                 }
             }
         }

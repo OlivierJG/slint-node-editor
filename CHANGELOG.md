@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `NodeEditor.viewport-requests-only`, `NodeEditorEvents.viewport-pan-requested` /
+  `viewport-zoom-requested`, and `Minimap.pan-by`: a host can apply pan and zoom
+  gestures itself, for example to animate the view. Off by default.
+
 ## 2.0.0 — 2026-10-29
 
 Requires Slint 1.18.0 or newer and Rust 1.92 or newer. Thanks to Olivier de

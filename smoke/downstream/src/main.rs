@@ -381,6 +381,33 @@ mod tests {
     }
 
     #[test]
+    fn a_scroll_reaches_the_public_viewport_pan_request() {
+        let app = app();
+        app.window.set_viewport_requests_only(true);
+        let observed = Rc::new(Cell::new((0.0, 0.0)));
+        app.window
+            .global::<NodeEditorEvents>()
+            .on_viewport_pan_requested({
+                let observed = observed.clone();
+                move |dx, dy| observed.set((dx, dy))
+            });
+        realize(&app);
+
+        let point = world_to_screen(&app, (20.0, 20.0));
+        pointer(
+            &app,
+            WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(point.0, point.1),
+                delta_x: 0.0,
+                delta_y: 40.0,
+            },
+        );
+
+        assert_eq!(observed.get(), (0.0, 40.0));
+        assert_eq!((app.window.get_pan_x(), app.window.get_pan_y()), (0.0, 0.0));
+    }
+
+    #[test]
     fn library_lifecycle_hooks_cancel_the_consumers_pending_drag() {
         for reset_graph in [false, true] {
             let app = app();
