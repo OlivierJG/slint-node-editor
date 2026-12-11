@@ -381,6 +381,21 @@ mod tests {
     }
 
     #[test]
+    fn a_click_reaches_the_nodes_clicked_handler() {
+        let app = app();
+        let observed = Rc::new(Cell::new((0, 0.0, 0.0)));
+        app.window.on_node_clicked({
+            let observed = observed.clone();
+            move |node_id, x, y| observed.set((node_id, x, y))
+        });
+        realize(&app);
+
+        click(&app, world_to_screen(&app, (150.0, 120.0)));
+
+        assert_eq!(observed.get(), (1, 50.0, 20.0));
+    }
+
+    #[test]
     fn a_scroll_reaches_the_public_viewport_pan_request() {
         let app = app();
         app.window.set_viewport_requests_only(true);

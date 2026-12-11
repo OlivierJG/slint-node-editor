@@ -7,6 +7,10 @@
 - `NodeEditor.viewport-requests-only`, `NodeEditorEvents.viewport-pan-requested` /
   `viewport-zoom-requested`, and `Minimap.pan-by`: a host can apply pan and zoom
   gestures itself, for example to animate the view. Off by default.
+- `BaseNode.clicked(x, y, shift-held)`: a press and release on a node with no
+  drag or marquee between, not cancelled, and not a drag on a node whose
+  `draggable` is off, at the press point in the node's own coordinates, so a node
+  can act on where it was clicked. Each click of a double-click fires it.
 
 ## 2.0.0 — 2026-10-29
 

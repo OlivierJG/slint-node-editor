@@ -181,6 +181,7 @@ export component MainWindow inherits Window {
     callback link-requested <=> editor.link-requested;
     callback link-cancelled <=> editor.link-cancelled;
     callback context-menu-requested <=> editor.context-menu-requested;
+    callback node-clicked(/* node-id */ int, /* x */ length, /* y */ length, /* shift-held */ bool);
 
     // Selection intents — pure gesture reports, applied application-side
     callback node-selected <=> editor.node-selected;
@@ -264,6 +265,9 @@ export component MainWindow inherits Window {
                 if data.id == 1 {
                     root.embedded-control-click-count += 1;
                 }
+            }
+            clicked(x, y, shift) => {
+                root.node-clicked(data.id, x, y, shift);
             }
         }
     }

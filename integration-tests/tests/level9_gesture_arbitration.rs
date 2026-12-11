@@ -500,6 +500,138 @@ fn double_click_counter(harness: &MinimalTestHarness) -> Rc<Cell<u32>> {
     count
 }
 
+/// A node's `clicked` report: node id, press point, shift.
+type Click = (i32, f32, f32, bool);
+
+fn click_recorder(harness: &MinimalTestHarness) -> Rc<RefCell<Vec<Click>>> {
+    let clicks = Rc::new(RefCell::new(Vec::new()));
+    harness.window.on_node_clicked({
+        let clicks = clicks.clone();
+        move |id, x, y, shift| clicks.borrow_mut().push((id, x, y, shift))
+    });
+    clicks
+}
+
+fn assert_close(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() < 0.001,
+        "expected {expected}, got {actual}"
+    );
+}
+
+#[test]
+fn a_click_reports_its_press_point_in_node_coordinates() {
+    let harness = MinimalTestHarness::new();
+    harness.window.set_zoom(1.5);
+    harness.window.set_pan_x(31.0);
+    harness.window.set_pan_y(-17.0);
+    realize(&harness);
+    let clicks = click_recorder(&harness);
+
+    let (x, y) = harness.node_center(1).expect("rendered node center");
+    harness.click(x, y);
+    harness.shift_down();
+    harness.click(x, y);
+    harness.shift_up();
+    // Released short of the drag threshold, away from the press.
+    harness.mouse_down(x, y);
+    harness.mouse_move(x + 3.0, y + 2.0);
+    harness.mouse_up(x + 3.0, y + 2.0);
+
+    let clicks = clicks.borrow();
+    assert_eq!(clicks.len(), 3);
+    for (&(id, x, y, shift), shift_held) in clicks.iter().zip([false, true, false]) {
+        assert_eq!((id, shift), (1, shift_held));
+        // Node 1 is 150 x 100; its centre went through the zoom and back.
+        assert_close(x, 75.0);
+        assert_close(y, 50.0);
+    }
+}
+
+#[test]
+fn each_click_of_a_double_click_reports() {
+    let harness = MinimalTestHarness::new();
+    realize(&harness);
+    let clicks = click_recorder(&harness);
+    let double_clicks = double_click_counter(&harness);
+
+    let (x, y) = surface_point(&harness, Surface::Node);
+    harness.click(x, y);
+    harness.click(x, y);
+
+    assert_eq!(clicks.borrow().len(), 2);
+    assert_eq!(double_clicks.get(), 1);
+}
+
+/// One stage of a case: its setup before the window shows, or its press.
+type Step = fn(&MinimalTestHarness);
+
+fn drag_node(harness: &MinimalTestHarness) {
+    let (x, y) = surface_point(harness, Surface::Node);
+    harness.drag(x, y, x + 40.0, y + 30.0);
+}
+
+#[test]
+fn a_press_that_is_no_click_reports_none() {
+    let cases: [(&str, Step, Step); 6] = [
+        ("drag", |_| {}, drag_node),
+        (
+            "marquee modifier",
+            |_| {},
+            |harness| {
+                let (x, y) = surface_point(harness, Surface::Node);
+                harness.key_press(Key::Control);
+                harness.click(x, y);
+                harness.key_release(Key::Control);
+            },
+        ),
+        (
+            "embedded control",
+            |_| {},
+            |harness| {
+                let (x, y) = surface_point(harness, Surface::EmbeddedControl);
+                harness.click(x, y);
+                assert_eq!(harness.window.get_embedded_control_click_count(), 1);
+            },
+        ),
+        (
+            "undraggable, marquee on empty canvas",
+            |harness| harness.set_node_draggable(1, false),
+            drag_node,
+        ),
+        (
+            "undraggable, no marquee on empty canvas",
+            |harness| {
+                harness.set_node_draggable(1, false);
+                harness.window.set_box_selection_on_empty(false);
+            },
+            drag_node,
+        ),
+        (
+            "cancelled",
+            |_| {},
+            |harness| {
+                let (x, y) = surface_point(harness, Surface::Node);
+                harness.mouse_down(x, y);
+                harness
+                    .window
+                    .global::<NodeEditorInternalCallbacks>()
+                    .invoke_reset_graph();
+                harness.pump_events();
+                harness.mouse_up(x, y);
+            },
+        ),
+    ];
+    for (name, setup, press) in cases {
+        let harness = MinimalTestHarness::new();
+        setup(&harness);
+        realize(&harness);
+        let clicks = click_recorder(&harness);
+        press(&harness);
+        assert!(clicks.borrow().is_empty(), "{name}: {:?}", clicks.borrow());
+    }
+}
+
 #[test]
 fn a_drag_on_an_undraggable_node_acts_as_one_on_empty_canvas() {
     for box_selection_on_empty in [true, false] {

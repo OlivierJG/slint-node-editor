@@ -905,6 +905,10 @@ component DragGesture inherits TouchArea {
     /// The drag released; the offsets are reset after this returns.
     callback drag-ended(/* delta-x */ length, /* delta-y */ length);
     callback item-double-clicked();
+    /// A release that is a click — each click of a double-click too. `x` / `y`
+    /// are where the press landed, in this area's coordinates; `shift-held` is
+    /// the toggle modifier, as for `selection-requested`.
+    callback item-clicked(/* x */ length, /* y */ length, /* shift-held */ bool);
 
     property <bool> shift-held: false;
     property <length> drag-threshold: 5px;
@@ -1005,6 +1009,7 @@ component DragGesture inherits TouchArea {
                 if root.was-selected-on-press && !root.shift-held {
                     root.selection-requested(root.shift-held);
                 }
+                root.item-clicked(self.pressed-x, self.pressed-y, root.shift-held);
                 if root.dbl-click-armed {
                     root.item-double-clicked();
                     root.dbl-click-armed = false;
@@ -1265,6 +1270,15 @@ export component BaseNode inherits Rectangle {
         }
     }
 
+    // === Click ===
+    /// A press and release on the node with no drag or marquee between, not
+    /// cancelled, and not a drag on a node whose `draggable` is off — each
+    /// click of a double-click too. `x` / `y` are the press point in the
+    /// node's own coordinates (world units from its top-left, whatever the
+    /// zoom and pan); `shift-held` is the toggle modifier. A press a child
+    /// takes is no click of the node's.
+    callback clicked(/* x */ length, /* y */ length, /* shift-held */ bool);
+
     // === Drag Handling ===
     // The gesture covers the full node area; its intents carry this node's
     // id and drive the shared drag state that other nodes follow.
@@ -1313,6 +1327,9 @@ export component BaseNode inherits Rectangle {
         }
         item-double-clicked => {
             NodeEditorEvents.node-double-clicked(node-id);
+        }
+        item-clicked(x, y, shift) => {
+            root.clicked(x, y, shift);
         }
 
         // A subclass's content sits inside the gesture, so hovering it is

@@ -90,6 +90,7 @@ export component App inherits Window {
 
     callback add-node-requested();
     callback delete-selected-requested();
+    callback node-clicked(/* node-id */ int, /* x */ length, /* y */ length);
     callback link-requested <=> editor.link-requested;
     callback node-selected <=> editor.node-selected;
     callback select-link <=> editor.select-link;
@@ -115,6 +116,9 @@ export component App inherits Window {
                 world-x: node.x * 1px;
                 world-y: node.y * 1px;
                 selected: node.selected;
+                clicked(x, y) => {
+                    root.node-clicked(node.id, x, y);
+                }
             }
         }
     }

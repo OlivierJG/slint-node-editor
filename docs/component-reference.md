@@ -337,6 +337,11 @@ out property <length> screen-x;         // Includes the current global zoom/pan
 out property <length> screen-y;
 ```
 
+**Callbacks:**
+```slint
+callback clicked(x: length, y: length, shift-held: bool); // Unreleased: a click on the node, at its press point
+```
+
 `BaseNode` reads zoom and pan from `ViewportState`; consumers do not pass those
 values into each node.
 
@@ -347,6 +352,14 @@ as a link dragged from one of its pins, the node stays hovered until the
 release. Content drawn outside the node's `node-width` × `node-height` does not
 hover it: the outer half of a pin centred on the node's edge leaves the node
 unhovered. Size the node to include such content when its hover matters there.
+
+`clicked` fires once per click on the node: a press and release with no drag or
+marquee between, not cancelled, and not a drag on a node whose `draggable` is
+off. Each click of a double-click fires it, and
+`NodeEditorEvents.node-double-clicked` fires as well on the second. `x` and `y`
+are the press point in the node's own world units, measured from its top-left
+and unaffected by zoom and pan. A press an embedded control takes is no click of
+the node's. A subclass handles it to act on where it was clicked.
 
 With `draggable` off, a user drag moves the node only with its group. A left
 drag starting on the node draws a marquee when the editor's
